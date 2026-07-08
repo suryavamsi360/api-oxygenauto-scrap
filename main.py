@@ -40,7 +40,7 @@ class Config:
 def clean_phone_number(number: str) -> str:
 
     if not number:
-        return "N/A"
+        return ""
 
     digits = re.sub(r"\D", "", str(number))
 
