@@ -2,6 +2,7 @@ import time
 import os
 import requests
 import re
+from datetime import datetime, timezone, timedelta
 from dotenv import load_dotenv
 from bs4 import BeautifulSoup
 from flask import Flask
@@ -15,6 +16,7 @@ logging.basicConfig(
 )
 
 logger = logging.getLogger(__name__)
+IST = timezone(timedelta(hours=5, minutes=30))
 
 load_dotenv()
 BS_CONFIG = {
@@ -34,6 +36,7 @@ class Config:
         self.USERNAME = username
         self.PASSWORD = password
 
+
 def clean_phone_number(number: str) -> str:
 
     if not number:
@@ -45,6 +48,19 @@ def clean_phone_number(number: str) -> str:
         return digits[-10:]
 
     return "N/A"
+
+
+def format_datetime(date_string: str) -> str:
+    if not date_string or date_string == "N/A":
+        return "N/A"
+
+    try:
+        dt = datetime.strptime(date_string.strip(), "%d-%b-%Y %I:%M %p")
+        dt = dt.replace(tzinfo=IST)
+        return dt.isoformat()
+    except Exception:
+        logger.exception("Failed to parse datetime: %s", date_string)
+        return date_string
 
 def get_first_page_info(config: Config):
     session = requests.Session()
@@ -187,7 +203,7 @@ def extract_data_from_html(html_source: str, bs_config: dict) -> list[dict]:
                 parts = [x.strip() for x in details.get_text(strip=True).split(" | ")]
 
                 if len(parts) > 0:
-                    data_entry["DateTime"] = parts[0]
+                    data_entry["DateTime"] = format_datetime(parts[0])
 
                 if len(parts) > 1:
                     data_entry["Ref_No"] = parts[1].replace("Ref No:", "").strip()
