@@ -1,5 +1,6 @@
 import time
 import os
+import requests
 from dotenv import load_dotenv
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
@@ -29,47 +30,92 @@ class Config:
         self.PASSWORD = password
 
 
+# def get_first_page_info(config: Config):
+#     chrome_options = Options()
+#     # chrome_options.add_argument("--headless=new")
+#     chrome_options.add_argument("--no-sandbox")
+#     chrome_options.add_argument("--disable-dev-shm-usage")
+#     chrome_options.add_argument("--disable-gpu")
+#     chrome_options.add_argument("--disable-dev-tools")
+#     chrome_options.add_argument("--remote-debugging-port=9222")
+#     chrome_options.add_argument("--window-size=1920,1080")
+#     service = Service()
+#     driver = None
+#
+#     try:
+#         driver = webdriver.Chrome(service=service, options=chrome_options)
+#         print("Driver Initialized")
+#         driver.get(config.LOGIN_URL)
+#         print("Login Page opened")
+#         WebDriverWait(driver, 5)
+#         usernameField = driver.find_element(By.NAME, "username")
+#         passwordField = driver.find_element(By.NAME, "password")
+#         loginButton = driver.find_element(By.NAME, 'submit')
+#         print("Input fields fetched")
+#         time.sleep(2)
+#         usernameField.send_keys(config.USERNAME)
+#         passwordField.send_keys(config.PASSWORD)
+#         print("Sent login creds")
+#         loginButton.click()
+#         print("Button clicked")
+#         WebDriverWait(driver, 5)
+#         driver.get(config.ENQUIRIES_URL)
+#         print("Loaded enquiries page")
+#
+#         return driver.page_source
+#
+#     except Exception as e:
+#         print(f"An error occurred during the selenium execution: {e}")
+#     finally:
+#         if driver:
+#             time.sleep(5)
+#             driver.quit()
+#             print("browser session ended")
+
+
 def get_first_page_info(config: Config):
-    chrome_options = Options()
-    chrome_options.add_argument("--headless=new")
-    chrome_options.add_argument("--no-sandbox")
-    chrome_options.add_argument("--disable-dev-shm-usage")
-    chrome_options.add_argument("--disable-gpu")
-    chrome_options.add_argument("--disable-dev-tools")
-    chrome_options.add_argument("--remote-debugging-port=9222")
-    chrome_options.add_argument("--window-size=1920,1080")
-    service = Service()
-    driver = None
+    session = requests.Session()
+
+    headers = {
+        "User-Agent": "Mozilla/5.0"
+    }
 
     try:
-        driver = webdriver.Chrome(service=service, options=chrome_options)
-        print("Driver Initialized")
-        driver.get(config.LOGIN_URL)
-        print("Login Page opened")
-        WebDriverWait(driver, 5)
-        usernameField = driver.find_element(By.NAME, "username")
-        passwordField = driver.find_element(By.NAME, "password")
-        loginButton = driver.find_element(By.NAME, 'submit')
-        print("Input fields fetched")
-        time.sleep(2)
-        usernameField.send_keys(config.USERNAME)
-        passwordField.send_keys(config.PASSWORD)
-        print("Sent login creds")
-        loginButton.click()
-        print("Button clicked")
-        WebDriverWait(driver, 5)
-        driver.get(config.ENQUIRIES_URL)
-        print("Loaded enquiries page")
+        # Get login page (establish session cookies)
+        session.get(config.LOGIN_URL, headers=headers)
 
-        return driver.page_source
+        # Login
+        payload = {
+            "username": config.USERNAME,
+            "password": config.PASSWORD,
+            "submit": "Login"
+        }
+        print(payload)
+        # print(session)
+        login_response = session.post(
+            config.LOGIN_URL,
+            data=payload,
+            headers=headers,
+            allow_redirects=True
+        )
+        print(login_response)
+
+        # print(f"Login Status: {login_response.text}")
+
+        # Fetch enquiries page
+        enquiries_response = session.get(
+            config.ENQUIRIES_URL,
+            headers=headers
+        )
+
+        print(f"Enquiries Status: {enquiries_response.status_code}")
+
+        return enquiries_response.text
 
     except Exception as e:
-        print(f"An error occurred during the selenium execution: {e}")
-    finally:
-        if driver:
-            time.sleep(5)
-            driver.quit()
-            print("browser session ended")
+        print(f"Error: {e}")
+        return None
+
 
 
 def extract_data_from_html(html_source:str, bs_config: dict) -> list[dict]:
@@ -157,7 +203,7 @@ def latest():
     currentConfig = Config(
         login_url=os.getenv("LOGIN_URL"),
         enquiries_url=os.getenv("ENQUIRIES_URL"),
-        username=os.getenv("USERNAME"),
+        username="09218097986",
         password=os.getenv("PASSWORD")
     )
     print("Starting...")

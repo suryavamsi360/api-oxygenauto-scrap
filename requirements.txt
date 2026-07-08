@@ -1,6 +1,6 @@
-selenium
 webdriver_manager
 flask-restful
 gunicorn
 beautifulsoup4
 python-dotenv
+requests
