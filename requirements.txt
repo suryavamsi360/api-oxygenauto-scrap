@@ -1,6 +1,5 @@
-webdriver_manager
-flask-restful
-gunicorn
+Flask
 beautifulsoup4
-python-dotenv
 requests
+python-dotenv
+gunicorn

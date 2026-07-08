@@ -2,15 +2,19 @@ import time
 import os
 import requests
 from dotenv import load_dotenv
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
 from bs4 import BeautifulSoup
 from flask import Flask
+import logging
+from requests.exceptions import RequestException
 
 app = Flask(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s"
+)
+
+logger = logging.getLogger(__name__)
+
 load_dotenv()
 BS_CONFIG = {
     'ENQUIRY_BLOCK_SELECTOR': "div.media.align-items-center.rounded.border.mb-3",
@@ -30,49 +34,6 @@ class Config:
         self.PASSWORD = password
 
 
-# def get_first_page_info(config: Config):
-#     chrome_options = Options()
-#     # chrome_options.add_argument("--headless=new")
-#     chrome_options.add_argument("--no-sandbox")
-#     chrome_options.add_argument("--disable-dev-shm-usage")
-#     chrome_options.add_argument("--disable-gpu")
-#     chrome_options.add_argument("--disable-dev-tools")
-#     chrome_options.add_argument("--remote-debugging-port=9222")
-#     chrome_options.add_argument("--window-size=1920,1080")
-#     service = Service()
-#     driver = None
-#
-#     try:
-#         driver = webdriver.Chrome(service=service, options=chrome_options)
-#         print("Driver Initialized")
-#         driver.get(config.LOGIN_URL)
-#         print("Login Page opened")
-#         WebDriverWait(driver, 5)
-#         usernameField = driver.find_element(By.NAME, "username")
-#         passwordField = driver.find_element(By.NAME, "password")
-#         loginButton = driver.find_element(By.NAME, 'submit')
-#         print("Input fields fetched")
-#         time.sleep(2)
-#         usernameField.send_keys(config.USERNAME)
-#         passwordField.send_keys(config.PASSWORD)
-#         print("Sent login creds")
-#         loginButton.click()
-#         print("Button clicked")
-#         WebDriverWait(driver, 5)
-#         driver.get(config.ENQUIRIES_URL)
-#         print("Loaded enquiries page")
-#
-#         return driver.page_source
-#
-#     except Exception as e:
-#         print(f"An error occurred during the selenium execution: {e}")
-#     finally:
-#         if driver:
-#             time.sleep(5)
-#             driver.quit()
-#             print("browser session ended")
-
-
 def get_first_page_info(config: Config):
     session = requests.Session()
 
@@ -81,137 +42,255 @@ def get_first_page_info(config: Config):
     }
 
     try:
-        # Get login page (establish session cookies)
-        session.get(config.LOGIN_URL, headers=headers)
+        logger.info("Opening login page: %s", config.LOGIN_URL)
 
-        # Login
+        response = session.get(
+            config.LOGIN_URL,
+            headers=headers,
+            timeout=30
+        )
+        response.raise_for_status()
+
+        logger.info(
+            "Login page loaded successfully. Status=%s",
+            response.status_code
+        )
+
         payload = {
             "username": config.USERNAME,
             "password": config.PASSWORD,
             "submit": "Login"
         }
-        print(payload)
-        # print(session)
+
+        logger.info(
+            "Attempting login for user '%s'",
+            config.USERNAME
+        )
+
         login_response = session.post(
             config.LOGIN_URL,
             data=payload,
             headers=headers,
-            allow_redirects=True
+            allow_redirects=True,
+            timeout=30
         )
-        print(login_response)
 
-        # print(f"Login Status: {login_response.text}")
+        login_response.raise_for_status()
 
-        # Fetch enquiries page
+        logger.info(
+            "Login request completed. Status=%s Final URL=%s",
+            login_response.status_code,
+            login_response.url
+        )
+
+        if "login" in login_response.url.lower():
+            logger.warning(
+                "Still on login page after POST. Login may have failed."
+            )
+
+        logger.info("Fetching enquiries page...")
+
         enquiries_response = session.get(
             config.ENQUIRIES_URL,
-            headers=headers
+            headers=headers,
+            timeout=30
         )
 
-        print(f"Enquiries Status: {enquiries_response.status_code}")
+        enquiries_response.raise_for_status()
+
+        logger.info(
+            "Enquiries page fetched successfully. Status=%s Length=%d bytes",
+            enquiries_response.status_code,
+            len(enquiries_response.text)
+        )
+
+        if "login" in enquiries_response.url.lower():
+            logger.error(
+                "Session appears unauthenticated. Redirected back to login."
+            )
 
         return enquiries_response.text
 
+    except RequestException as e:
+        logger.exception("HTTP request failed: %s", e)
+        return None
+
     except Exception as e:
-        print(f"Error: {e}")
+        logger.exception("Unexpected error while fetching enquiries: %s", e)
         return None
 
 
+def extract_data_from_html(html_source: str, bs_config: dict) -> list[dict]:
+    """
+    Extract enquiry information from the HTML source.
 
-def extract_data_from_html(html_source:str, bs_config: dict) -> list[dict]:
+    Args:
+        html_source: HTML returned from the enquiries page.
+        bs_config: Dictionary containing CSS selectors.
+
+    Returns:
+        List of enquiry dictionaries.
+    """
+
     if not html_source:
-        print("No HTML provided")
+        logger.error("No HTML source received for parsing.")
         return []
-    print("Loaded HTML source")
-    soup = BeautifulSoup(html_source, 'html.parser')
-    scrapped_data = []
-    enquiries_blocks = soup.select(bs_config['ENQUIRY_BLOCK_SELECTOR'])
-    print(f"{len(enquiries_blocks)} enquiry blocks for parsing")
-    for block in enquiries_blocks:
-        data_entry = {}
+
+    logger.info("Starting HTML parsing...")
+
+    try:
+        soup = BeautifulSoup(html_source, "html.parser")
+    except Exception:
+        logger.exception("Failed to parse HTML using BeautifulSoup.")
+        return []
+
+    enquiries_blocks = soup.select(bs_config["ENQUIRY_BLOCK_SELECTOR"])
+
+    logger.info("Found %d enquiry block(s).", len(enquiries_blocks))
+
+    scraped_data = []
+
+    for index, block in enumerate(enquiries_blocks, start=1):
+        logger.debug("Parsing enquiry %d", index)
+
+        data_entry = {
+            "DateTime": "N/A",
+            "Ref_No": "N/A",
+            "Location": "N/A",
+            "Customer_Name": "N/A",
+            "Car_Details": "N/A",
+            "Part_Name": "N/A",
+            "Part_Condition": "N/A",
+            "Phone_Number": "N/A",
+            "WhatsApp_Number": "N/A",
+        }
 
         try:
-            detailed_line_element = block.select_one(bs_config['DETAILS_LINE_SELECTOR'])
-            if detailed_line_element:
-                details_text = detailed_line_element.text.strip()
-                parts = [p.strip() for p in details_text.split(' | ')]
-                data_entry['DateTime'] = parts[0] if len(parts) > 0 else "N/A"
-                data_entry['Ref_No'] = parts[1].replace("Ref No:", "").strip() if len(parts) > 1 else "N/A"
-                data_entry['Location'] = parts[2] if len(parts) > 2 else "N/A"
-                data_entry['Customer_Name'] = parts[3] if len(parts) > 3 else "N/A"
-            else:
-                data_entry['DateTime'] = data_entry['Ref_No'] = data_entry['Location'] = data_entry[
-                    'Customer_Name'] = "N/A"
+            # -------------------------
+            # Details
+            # -------------------------
+            details = block.select_one(bs_config["DETAILS_LINE_SELECTOR"])
 
-        except Exception as e:
-            print(f"An error occurred during the selenium execution: {e}")
+            if details:
+                parts = [x.strip() for x in details.get_text(strip=True).split(" | ")]
 
-        try:
-            car_line_element = block.select_one(bs_config['CAR_LINE_SELECTOR'])
-            data_entry['Car_Details'] = car_line_element.text.strip() if car_line_element else "N/A"
+                if len(parts) > 0:
+                    data_entry["DateTime"] = parts[0]
+
+                if len(parts) > 1:
+                    data_entry["Ref_No"] = parts[1].replace("Ref No:", "").strip()
+
+                if len(parts) > 2:
+                    data_entry["Location"] = parts[2]
+
+                if len(parts) > 3:
+                    data_entry["Customer_Name"] = parts[3]
+
+            # -------------------------
+            # Car Details
+            # -------------------------
+            car = block.select_one(bs_config["CAR_LINE_SELECTOR"])
+            if car:
+                data_entry["Car_Details"] = car.get_text(strip=True)
+
+            # -------------------------
+            # Part Name
+            # -------------------------
+            part = block.select_one(bs_config["PART_NAME_SELECTOR"])
+            if part:
+                data_entry["Part_Name"] = part.get_text(strip=True)
+
+            # -------------------------
+            # Part Condition
+            # -------------------------
+            condition = block.select_one(bs_config["PART_CONDITION_SELECTOR"])
+            if condition:
+                data_entry["Part_Condition"] = (
+                    condition.get_text(strip=True)
+                    .replace("Part Condition:", "")
+                    .strip()
+                )
+
+            # -------------------------
+            # Phone
+            # -------------------------
+            phone = block.select_one(bs_config["PHONE_BTN_SELECTOR"])
+
+            if phone and phone.has_attr("onclick"):
+                onclick = phone["onclick"]
+                data_entry["Phone_Number"] = (
+                    onclick.split(",")[-3]
+                    .split(":")[-1]
+                    .rstrip("'")
+                )
+
+            # -------------------------
+            # WhatsApp
+            # -------------------------
+            whatsapp = block.select_one(bs_config["WHATSAPP_BTN_SELECTOR"])
+
+            if whatsapp and whatsapp.has_attr("onclick"):
+                onclick = whatsapp["onclick"]
+
+                data_entry["WhatsApp_Number"] = (
+                    onclick.split(",")[-3]
+                    .split("&&")[0]
+                    .split("=")[-1]
+                )
+
         except Exception:
-            data_entry['Car_Details'] = "N/A"
+            logger.exception(
+                "Failed while parsing enquiry #%d (Ref No: %s)",
+                index,
+                data_entry["Ref_No"]
+            )
 
-        try:
-            part_name_element = block.select_one(bs_config['PART_NAME_SELECTOR'])
-            data_entry['Part_Name'] = part_name_element.text.strip() if part_name_element else "N/A"
-        except Exception:
-            data_entry['Part_Name'] = "N/A"
+        scraped_data.append(data_entry)
 
-        try:
-            part_condition_element = block.select_one(bs_config['PART_CONDITION_SELECTOR'])
-            # Assuming the text is "Part Condition: Used"
-            data_entry['Part_Condition'] = part_condition_element.text.replace("Part Condition:",
-                                                                               "").strip() if part_condition_element else "N/A"
-        except Exception:
-            data_entry['Part_Condition'] = "N/A"
-        data_entry['Phone_Number'] = "0"
+    logger.info(
+        "Parsing completed successfully. Extracted %d enquiry records.",
+        len(scraped_data)
+    )
 
-        try:
-            phone_btn = block.select_one(bs_config['PHONE_BTN_SELECTOR'])
-            if phone_btn and phone_btn.has_attr('onclick'):
-                onclick_value = phone_btn['onclick']
-                number = onclick_value.split(",")[-3].split(":")[-1].rstrip("'")
-                data_entry['Phone_Number'] = number
-        except Exception as e:
-            print(f"An error occurred during the selenium execution: {e}")
-            pass
+    return scraped_data
 
-        try:
-            whatsapp_element = block.select_one(bs_config['WHATSAPP_BTN_SELECTOR'])
-            # print(whatsapp_element)
-            if whatsapp_element and whatsapp_element.has_attr('onclick'):
-                # print(whatsapp_element['onclick'])
-                wa_number = whatsapp_element['onclick'].split(",")[-3].split("&&")[0].split("=")[-1]
-                # print(wa_number)
-                data_entry['WhatsApp_Number'] = wa_number
-            else:
-                data_entry['WhatsApp_Number'] = "N/A"
-
-        except Exception as e:
-            print(f"An error occurred during the selenium execution: {e}")
-            data_entry['WhatsApp_Number'] = "N/A"
-        scrapped_data.append(data_entry)
-    return scrapped_data
 
 def print_hi(name):
     print(f'Hi, {name}')
 
 
-@app.route('/latest', methods=['GET'])
+@app.route("/latest", methods=["GET"])
 def latest():
+
+    logger.info("========== New /latest request ==========")
+
     currentConfig = Config(
         login_url=os.getenv("LOGIN_URL"),
         enquiries_url=os.getenv("ENQUIRIES_URL"),
         username="09218097986",
         password=os.getenv("PASSWORD")
     )
-    print("Starting...")
-    htmlSource = get_first_page_info(currentConfig)
-    print("HTML source fetched")
-    print("Starting HTML Parser")
-    scrapped_data = extract_data_from_html(htmlSource, BS_CONFIG)
-    return scrapped_data
+
+    html_source = get_first_page_info(currentConfig)
+
+    if not html_source:
+        logger.error("Failed to retrieve HTML.")
+        return {"success": False, "message": "Unable to fetch enquiries page."}, 500
+
+    logger.info("Starting HTML parsing")
+
+    scraped_data = extract_data_from_html(html_source, BS_CONFIG)
+
+    logger.info(
+        "Parsing completed. %d enquiries found.",
+        len(scraped_data)
+    )
+
+    return {
+        "success": True,
+        "count": len(scraped_data),
+        "data": scraped_data
+    }
 
 
 if __name__ == '__main__':
