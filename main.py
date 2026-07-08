@@ -1,6 +1,7 @@
 import time
 import os
 import requests
+import re
 from dotenv import load_dotenv
 from bs4 import BeautifulSoup
 from flask import Flask
@@ -33,6 +34,17 @@ class Config:
         self.USERNAME = username
         self.PASSWORD = password
 
+def clean_phone_number(number: str) -> str:
+
+    if not number:
+        return "N/A"
+
+    digits = re.sub(r"\D", "", str(number))
+
+    if len(digits) >= 10:
+        return digits[-10:]
+
+    return "N/A"
 
 def get_first_page_info(config: Config):
     session = requests.Session()
@@ -218,11 +230,14 @@ def extract_data_from_html(html_source: str, bs_config: dict) -> list[dict]:
 
             if phone and phone.has_attr("onclick"):
                 onclick = phone["onclick"]
-                data_entry["Phone_Number"] = (
+
+                raw_phone = (
                     onclick.split(",")[-3]
-                    .split(":")[-1]
-                    .rstrip("'")
+                        .split(":")[-1]
+                        .rstrip("'")
                 )
+
+                data_entry["Phone_Number"] = clean_phone_number(raw_phone)
 
             # -------------------------
             # WhatsApp
@@ -232,11 +247,13 @@ def extract_data_from_html(html_source: str, bs_config: dict) -> list[dict]:
             if whatsapp and whatsapp.has_attr("onclick"):
                 onclick = whatsapp["onclick"]
 
-                data_entry["WhatsApp_Number"] = (
+                raw_whatsapp = (
                     onclick.split(",")[-3]
-                    .split("&&")[0]
-                    .split("=")[-1]
+                        .split("&&")[0]
+                        .split("=")[-1]
                 )
+
+                data_entry["WhatsApp_Number"] = clean_phone_number(raw_whatsapp)
 
         except Exception:
             logger.exception(
