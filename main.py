@@ -1,5 +1,6 @@
 import time
-
+import os
+from dotenv import load_dotenv
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
@@ -9,6 +10,7 @@ from bs4 import BeautifulSoup
 from flask import Flask
 
 app = Flask(__name__)
+load_dotenv()
 BS_CONFIG = {
     'ENQUIRY_BLOCK_SELECTOR': "div.media.align-items-center.rounded.border.mb-3",
     'DETAILS_LINE_SELECTOR': "div.media-body p.text-body small",
@@ -29,9 +31,13 @@ class Config:
 
 def get_first_page_info(config: Config):
     chrome_options = Options()
-    chrome_options.add_argument("--headless")
+    chrome_options.add_argument("--headless=new")
     chrome_options.add_argument("--no-sandbox")
     chrome_options.add_argument("--disable-dev-shm-usage")
+    chrome_options.add_argument("--disable-gpu")
+    chrome_options.add_argument("--disable-dev-tools")
+    chrome_options.add_argument("--remote-debugging-port=9222")
+    chrome_options.add_argument("--window-size=1920,1080")
     service = Service()
     driver = None
 
@@ -58,7 +64,7 @@ def get_first_page_info(config: Config):
         return driver.page_source
 
     except Exception as e:
-        print("An error occurred during the selenium execution: " + e)
+        print(f"An error occurred during the selenium execution: {e}")
     finally:
         if driver:
             time.sleep(5)
@@ -92,7 +98,7 @@ def extract_data_from_html(html_source:str, bs_config: dict) -> list[dict]:
                     'Customer_Name'] = "N/A"
 
         except Exception as e:
-            print("Failed to parse details block: "+e)
+            print(f"An error occurred during the selenium execution: {e}")
 
         try:
             car_line_element = block.select_one(bs_config['CAR_LINE_SELECTOR'])
@@ -122,7 +128,7 @@ def extract_data_from_html(html_source:str, bs_config: dict) -> list[dict]:
                 number = onclick_value.split(",")[-3].split(":")[-1].rstrip("'")
                 data_entry['Phone_Number'] = number
         except Exception as e:
-            print(f"Warning: Failed to extract phone number. Error: {e}")
+            print(f"An error occurred during the selenium execution: {e}")
             pass
 
         try:
@@ -137,7 +143,7 @@ def extract_data_from_html(html_source:str, bs_config: dict) -> list[dict]:
                 data_entry['WhatsApp_Number'] = "N/A"
 
         except Exception as e:
-            print("Error while extracting whatsapp: " + e)
+            print(f"An error occurred during the selenium execution: {e}")
             data_entry['WhatsApp_Number'] = "N/A"
         scrapped_data.append(data_entry)
     return scrapped_data
@@ -149,10 +155,10 @@ def print_hi(name):
 @app.route('/latest', methods=['GET'])
 def latest():
     currentConfig = Config(
-        login_url="https://www.partfinder.in/members/login",
-        enquiries_url="https://www.partfinder.in/members/enquiries",
-        username="09218097986",
-        password="Nazreen@7986"
+        login_url=os.getenv("LOGIN_URL"),
+        enquiries_url=os.getenv("ENQUIRIES_URL"),
+        username=os.getenv("USERNAME"),
+        password=os.getenv("PASSWORD")
     )
     print("Starting...")
     htmlSource = get_first_page_info(currentConfig)
