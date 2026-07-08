@@ -47,12 +47,12 @@ def clean_phone_number(number: str) -> str:
     if len(digits) >= 10:
         return digits[-10:]
 
-    return "N/A"
+    return ""
 
 
 def format_datetime(date_string: str) -> str:
     if not date_string or date_string == "N/A":
-        return "N/A"
+        return ""
 
     try:
         dt = datetime.strptime(date_string.strip(), "%d-%b-%Y %I:%M %p")
