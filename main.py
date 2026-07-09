@@ -300,7 +300,7 @@ def latest():
     currentConfig = Config(
         login_url=os.getenv("LOGIN_URL"),
         enquiries_url=os.getenv("ENQUIRIES_URL"),
-        username="09218097986",
+        username=os.getenv("USERNAME"),
         password=os.getenv("PASSWORD")
     )
 
