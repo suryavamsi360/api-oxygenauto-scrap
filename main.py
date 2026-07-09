@@ -182,15 +182,15 @@ def extract_data_from_html(html_source: str, bs_config: dict) -> list[dict]:
         logger.debug("Parsing enquiry %d", index)
 
         data_entry = {
-            "DateTime": "N/A",
+            "DateTime": "",
             "Ref_No": "N/A",
             "Location": "N/A",
             "Customer_Name": "N/A",
             "Car_Details": "N/A",
             "Part_Name": "N/A",
             "Part_Condition": "N/A",
-            "Phone_Number": "N/A",
-            "WhatsApp_Number": "N/A",
+            "Phone_Number": "",
+            "WhatsApp_Number": "",
         }
 
         try:
